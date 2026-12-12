@@ -510,7 +510,6 @@ class AirplaneApplication @Inject()(cc: ControllerComponents) extends AbstractCo
             val model = originalModel.applyDiscount(ModelDiscount.getCombinedDiscountsByModelId(airlineId, originalModel.id))
 
             val replaceCost = model.price - sellValue
-            val purchaseRate = model.price.toDouble / originalModel.price
             if (request.user.airlineInfo.balance < replaceCost) { //not enough money!
               BadRequest("Not enough money")
             } else {
@@ -518,7 +517,7 @@ class AirplaneApplication @Inject()(cc: ControllerComponents) extends AbstractCo
 //                  AirplaneSource.saveAirplanes(List(airplane.copy(isSold = true, dealerRatio = Airplane.DEFAULT_DEALER_RATIO, id = 0)))
 //               }
 
-              val replacingAirplane = airplane.copy(constructedCycle = currentCycle, purchasedCycle = currentCycle, condition = Airplane.MAX_CONDITION, value = originalModel.price, purchaseRate = purchaseRate)
+              val replacingAirplane = airplane.renew(currentCycle, model)
 
               val updateCount = AirplaneSource.updateAirplanes(List(replacingAirplane), true)
               if (updateCount == 1) {
@@ -616,7 +615,11 @@ class AirplaneApplication @Inject()(cc: ControllerComponents) extends AbstractCo
     if (fromAirplaneOption.isDefined && toAirplaneOption.isDefined) {
       val fromAirplane = fromAirplaneOption.get
       val toAirplane = toAirplaneOption.get
-      if (fromAirplane.owner.id == airlineId && toAirplane.owner.id == airlineId && fromAirplane.model.id == toAirplane.model.id) {
+      if (fromAirplane.isSold || toAirplane.isSold) { //a sold airplane is on the dealer market, swapping onto/from it lets the seller rewrite what is being sold
+        val airplaneText = List(fromAirplane, toAirplane).map(airplane => s"${airplane.id} (${airplane.model.name}, sold=${airplane.isSold}, value=${airplane.value})").mkString(", ")
+        println(s"WARNING: Sold airplane access - ${request.user.name} (airline ${request.user.id}, ${AuthenticationObject.clientIp(request)}) tried to swap on airplane(s) $airplaneText")
+        BadRequest("Cannot swap an airplane that has been sold")
+      } else if (fromAirplane.owner.id == airlineId && toAirplane.owner.id == airlineId && fromAirplane.model.id == toAirplane.model.id) {
         val fromConstructedCycle = fromAirplane.constructedCycle
         val fromPurchaseCycle = fromAirplane.purchasedCycle
         val fromCondition = fromAirplane.condition

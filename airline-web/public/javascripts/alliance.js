@@ -732,6 +732,9 @@ function applyForAlliance() {
 	});
 }
 
+function showAllianceHistory() {
+    showSearchCanvas(selectedAlliance)
+}
 
 function showAllianceMap() {
 	clearAllPaths()

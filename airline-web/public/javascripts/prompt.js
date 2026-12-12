@@ -85,6 +85,10 @@ function queueNotice(noticeJson) {
         htmlId = "loyalistMilestonePopup"
     } else if (category === "GAME_OVER") {
         htmlId = "bankruptcyPopup"
+    } else if (category === "HIGH_SPEED_RAIL") {
+        htmlId = "highSpeedRailPopup"
+    } else if (category === "HIGH_SPEED_RAIL_FUNDED") {
+        htmlId = "highSpeedRailFundedPopup"
     } else {
         console.warn("Unhandled notice " + noticeJson)
     }
@@ -312,6 +316,19 @@ function initNotices() {
     })
     $('#loyalistMilestonePopup').data('promptCloseCallback', stopFirework)
 
+    $('#highSpeedRailPopup').data('function', function(json) {
+        $('#highSpeedRailPopup').data('id', json.id)
+        $('#highSpeedRailPopup').data('category', json.category)
+        showHighSpeedRailPopup(json.description)
+    })
+    $('#highSpeedRailPopup').data('promptCloseCallback', stopFirework)
+
+    $('#highSpeedRailFundedPopup').data('function', function(json) {
+        $('#highSpeedRailFundedPopup').data('id', json.id)
+        $('#highSpeedRailFundedPopup').data('category', json.category)
+        showHighSpeedRailFundedPopup(json.description)
+    })
+
     $('.trackingNoticePopup').each(function() {
         var $this = $(this);
         $this.data('function', function(json) {
@@ -345,6 +362,31 @@ function showLoyalistPopup(level, description) {
     startFirework(20000, level)
 }
 
+
+function showHighSpeedRailPopup(description) {
+    var $popup = $('#highSpeedRailPopup')
+    $popup.find('.description').text(description)
+    restartAnimatedImage($popup.find('img'))
+    $popup.fadeIn(500)
+
+    startFirework(20000, 6) //moderate, same as level up to Top International Airline II (200 reputation)
+}
+
+function showHighSpeedRailFundedPopup(description) {
+    var $popup = $('#highSpeedRailFundedPopup')
+    $popup.find('.description').text(description)
+    restartAnimatedImage($popup.find('img'))
+    $popup.fadeIn(500)
+}
+
+/**
+ * Animations that play once (APNG) stay on the last frame when the same popup shows again (consecutive notices).
+ * A new url (cache buster) makes the browser load and play it from the start
+ */
+function restartAnimatedImage($img) {
+    var src = $img.attr('src').split('?')[0]
+    $img.attr('src', src + '?t=' + Date.now())
+}
 
 function showTrackingNoticePopup($popup, description) {
     $popup.fadeIn(500)

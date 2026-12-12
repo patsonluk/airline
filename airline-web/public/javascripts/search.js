@@ -1,7 +1,8 @@
 var loadedOlympicsEvents = []
 var loadedAlerts = []
 
-function showSearchCanvas(historyAirline) {
+//historyObj (optional) : an airline (from loadedRivalsById) or an alliance (from loadedAlliancesById) to show recent activities of
+function showSearchCanvas(historyObj) {
     var titlesContainer = $("#searchCanvas div.titlesContainer")
     positionTitles(titlesContainer)
     setActiveDiv($("#searchCanvas"))
@@ -27,11 +28,16 @@ function showSearchCanvas(historyAirline) {
 
     initializeHistorySearch()
 
-    if (historyAirline) {
+    if (historyObj) {
         var historyDiv = titlesContainer.find('.titleSelection[data-search-type="history"]')
         $(historyDiv).trigger('click')
-        $('#searchCanvas div.historySearch input.airline').data('selectedId',historyAirline.id)
-        $('#searchCanvas div.historySearch input.airline').val(getAirlineTextEntry(historyAirline, false))
+        if (historyObj.members !== undefined) { //only alliance objects carry a members list
+            $('#searchCanvas div.historySearch input.alliance').data('selectedId', historyObj.id)
+            $('#searchCanvas div.historySearch input.alliance').val(historyObj.name)
+        } else {
+            $('#searchCanvas div.historySearch input.airline').data('selectedId', historyObj.id)
+            $('#searchCanvas div.historySearch input.airline').val(getAirlineTextEntry(historyObj, false))
+        }
         searchLinkHistory()
     }
 }

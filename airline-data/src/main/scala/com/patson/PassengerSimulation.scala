@@ -78,12 +78,7 @@ object PassengerSimulation {
 
     println(s"Simple Cost modifiers $airlineCostModifiers")
 
-    val specializationCostModifiers : Map[(Int, Int), SpecializationModifier] = AirportSource.loadAllAirportBaseSpecializations.filter{
-      case(airline, airport, specialization) =>
-        activeAirlineIds.contains(airline.id) && specialization == BaseSpecializationType.BRANDING
-    }.map {
-      case (airline, airport, brandingSpecialization) => ((airline.id, airport.id), SpecializationModifier(brandingSpecialization.asInstanceOf[BrandSpecialization].linkCostDeltaByClass))
-    }.toMap
+    val specializationCostModifiers : Map[(Int, Int), SpecializationModifier] = getBrandingCostModifiers(AirportSource.loadAllAirportBaseSpecializations, activeAirlineIds)
 
     //specializationCostModifiers : Map[(Int, Int), Double] = Map.empty, //(airlineId , airportId) -> modifier
 
@@ -382,6 +377,16 @@ object PassengerSimulation {
 //  }
 
 
+  /**
+    * (airlineId, airportId) -> cost modifier, from the branding (budget/premium) base specializations of active airlines
+    */
+  def getBrandingCostModifiers(baseSpecializations : List[(Airline, Airport, AirlineBaseSpecialization.Value)], activeAirlineIds : collection.Set[Int]) : Map[(Int, Int), SpecializationModifier] = {
+    baseSpecializations.collect {
+      case (airline, airport, brandingSpecialization : BrandSpecialization) if activeAirlineIds.contains(airline.id) =>
+        ((airline.id, airport.id), SpecializationModifier(brandingSpecialization.linkCostDeltaByClass))
+    }.toMap
+  }
+
   case class SpecializationModifier(deltaByLinkClass : Map[LinkClass, Double]) {
     val value = (preferredLinkClass : LinkClass) => {
       1.0 + deltaByLinkClass.getOrElse(preferredLinkClass, 0.0)
@@ -391,6 +396,10 @@ object PassengerSimulation {
   case class ExternalCostModifier(airlineCostModifiers : Map[Int, Double] = Map.empty,
                                   specializationCostModifiers : Map[(Int, Int), SpecializationModifier] = Map.empty) extends CostModifier { //(airlineId , airportId) -> modifier)
     override def value(link : Transport, linkClass : LinkClass) : Double = {
+      if (link.transportType != TransportType.FLIGHT) { //non flights (generic transit, HSR) are not seen as operated by any airline, hence no airline/branding modifier
+        return 1.0
+      }
+
       var modifier = 1.0
       if (airlineCostModifiers.contains(link.airline.id)) {
         modifier *= airlineCostModifiers(link.airline.id)
@@ -605,6 +614,10 @@ object PassengerSimulation {
       // At the end it will be wrong as solution for route from F0 to T2, will be Link 3 and Link 2 while the final cost is incorrect
       // This also create the shuttle from other alliance problem
       //The fix for this is never use the current predecessorMap for lookup, instead, use the previous map
+      //However, this fix only addresses issue within a single iteration (never hop more than 1 leg). The issue still
+      //could still happen if 2nd iteration does Link 1 ->  Link 2, then 3rd iteration replaces first leg with Link 1
+      //it's just a bit less likely. To fully address this issue we will need use a different algorithm if every link consideration
+      //cost relies on previous link and require re-computation if previous link has changed (but then it might not even be the cheapest anymore?)
 
       val linkConsiderationsIterator = linkConsiderations.iterator()
       while (linkConsiderationsIterator.hasNext) {
@@ -624,8 +637,12 @@ object PassengerSimulation {
 
             if (linkConsideration.link.id == predecessorLink.id) { //going back and forth on the same link
               isValid = false
+            } else if (predecessorLink.transportType != TransportType.FLIGHT && linkConsideration.link.transportType != TransportType.FLIGHT) { //no back to back non flights (generic transit, HSR)
+              isValid = false
             } else if (predecessorLink.transportType == TransportType.GENERIC_TRANSIT || linkConsideration.link.transportType == TransportType.GENERIC_TRANSIT) {
               connectionCost = 25
+            } else if (predecessorLink.transportType == TransportType.HIGH_SPEED_RAIL || linkConsideration.link.transportType == TransportType.HIGH_SPEED_RAIL) {
+               connectionCost = HighSpeedRail.CONNECTION_COST
             } else {
               connectionCost += 25 //base cost for connection
               //now look at the frequency of the link arriving at this FromAirport and the link (current link) leaving this FromAirport. check frequency
@@ -635,7 +652,7 @@ object PassengerSimulation {
                 connectionCost += (3.5 * 24 * 5) / frequency //each extra hour wait is like $5 more
               }
 
-              if (previousLinkAirlineId != currentLinkAirlineId && (allianceIdByAirlineId.get(previousLinkAirlineId) == null.asInstanceOf[Int] || allianceIdByAirlineId.get(previousLinkAirlineId) != allianceIdByAirlineId.get(currentLinkAirlineId))) { //switch airline, impose extra cost
+              if (!isSameAirlineOrAlliance(previousLinkAirlineId, currentLinkAirlineId, allianceIdByAirlineId)) { //switch airline, impose extra cost
                 connectionCost += 75
               }
               flightTransit = true
@@ -718,6 +735,10 @@ object PassengerSimulation {
     }
     
     resultMap.toMap
+  }
+
+  private[this] def isSameAirlineOrAlliance(airlineId1 : Int, airlineId2 : Int, allianceIdByAirlineId : java.util.Map[Int, Int]) : Boolean = {
+    airlineId1 == airlineId2 || (allianceIdByAirlineId.get(airlineId1) != null.asInstanceOf[Int] && allianceIdByAirlineId.get(airlineId1) == allianceIdByAirlineId.get(airlineId2))
   }
 
 

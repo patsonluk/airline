@@ -6,11 +6,11 @@ import com.patson.data.airplane.ModelSource
 import com.patson.model.airplane.{Airplane, LinkAssignment, LinkAssignments, Model}
 import com.patson.model.history.LinkChange
 import com.patson.model.negotiation.LinkNegotiationDiscount
-import com.patson.model.event.Olympics
+import com.patson.model.event.{HighSpeedRailCompletion, Olympics}
 import com.patson.model.{FlightPreferenceType, _}
 import com.patson.util.{AirlineCache, AirplaneOwnershipCache, AirportCache, AllianceCache, CountryCache}
 import com.patson.{DemandGenerator, Util}
-import controllers.AuthenticationObject.{AuthenticatedAirline, getUserAirlineFromRequest}
+import controllers.AuthenticationObject.{AuthenticatedAirline, clientIp, getUserAirlineFromRequest}
 
 import javax.inject.Inject
 import models.{LinkHistory, RelatedLink}
@@ -33,6 +33,7 @@ import scala.util.{Failure, Success, Try}
 
 class LinkApplication @Inject()(cc: ControllerComponents) extends AbstractController(cc) {
   val logger = Logger(this.getClass)
+  val MAX_PRICE_MULTIPLIER = 5 //max ticket price as a multiple of the standard price
   object TestLinkReads extends Reads[Link] {
      def reads(json: JsValue): JsResult[Link] = {
       val fromAirportId = json.\("fromAirportId").as[Int]
@@ -115,7 +116,8 @@ class LinkApplication @Inject()(cc: ControllerComponents) extends AbstractContro
         "toLongitude" -> JsNumber(relatedLink.toAirport.longitude),
         "airlineId" -> JsNumber(relatedLink.airline.id),
         "airlineName" -> JsString(relatedLink.airline.name),
-        "passenger" -> JsNumber(relatedLink.passengers)))
+        "passenger" -> JsNumber(relatedLink.passengers),
+        "transportType" -> JsString(relatedLink.transportType.toString)))
     }
   }
 
@@ -340,6 +342,12 @@ class LinkApplication @Inject()(cc: ControllerComponents) extends AbstractContro
          incomingLink.price(BUSINESS) < 0 ||
          incomingLink.price(FIRST) < 0) {
       return BadRequest("negative ticket price not allowed")
+    }
+    //cap the price, otherwise a huge price overflows Int calculations (e.g. delay compensation, revenue)
+    LinkClass.values.foreach { linkClass =>
+      if (incomingLink.price(linkClass) > incomingLink.standardPrice(linkClass) * MAX_PRICE_MULTIPLIER) {
+        return BadRequest(s"${linkClass.label} ticket price cannot exceed $MAX_PRICE_MULTIPLIER times the standard price")
+      }
     }
 
 
@@ -812,7 +820,7 @@ class LinkApplication @Inject()(cc: ControllerComponents) extends AbstractContro
         val competitorLinkConsumptions = (LinkSource.loadFlightLinksByAirports(fromAirportId, toAirportId, LinkSource.ID_LOAD) ++ LinkSource.loadFlightLinksByAirports(toAirportId, fromAirportId, LinkSource.ID_LOAD)).flatMap { link =>
           LinkSource.loadLinkConsumptionsByLinkId(link.id, 1)
         }
-        var otherLinkArray = Json.toJson(competitorLinkConsumptions.filter(_.link.capacity.total > 0).map { linkConsumption => Json.toJson(linkConsumption)(SimpleLinkConsumptionWrite) }.toSeq)
+        var otherLinkArray = Json.toJson(competitorLinkConsumptions.filter(_.link.capacity.total > 0).map { linkConsumption => addLoungeJson(linkConsumption, Json.toJson(linkConsumption)(SimpleLinkConsumptionWrite).as[JsObject]) }.toSeq)
         resultObject = resultObject + ("otherLinks", otherLinkArray)
 
         val nearbyFromAirports = loadGenericTransitAirports(fromAirport)
@@ -832,7 +840,7 @@ class LinkApplication @Inject()(cc: ControllerComponents) extends AbstractContro
           LinkSource.loadLinkConsumptionsByLinksId(viaLocalTransitFlightLinks.map(_.id), 1)
         }
         val otherViaLocalTransitLinkArray = Json.toJson(competitorViaLocalTransitLinkConsumptions.filter(_.link.capacity.total > 0).map { linkConsumption => {
-          var linkConsumptionJson : JsObject = Json.toJson(linkConsumption)(SimpleLinkConsumptionWrite).as[JsObject]
+          var linkConsumptionJson : JsObject = addLoungeJson(linkConsumption, Json.toJson(linkConsumption)(SimpleLinkConsumptionWrite).as[JsObject])
           if (nearbyFromAirports.contains(linkConsumption.link.to)) {
             linkConsumptionJson = linkConsumptionJson + ("altFrom" -> JsString(linkConsumption.link.to.iata))
           } else if (nearbyFromAirports.contains(linkConsumption.link.from)) {
@@ -1282,6 +1290,22 @@ class LinkApplication @Inject()(cc: ControllerComponents) extends AbstractContro
     Ok(result)
   }
 
+  def addLoungeJson(linkConsumption : LinkConsumptionDetails, linkConsumptionJson : JsObject) : JsObject = {
+    var result = linkConsumptionJson
+    val airline = linkConsumption.link.airline
+    AirportCache.getAirport(linkConsumption.link.from.id, fullLoad = true).foreach { fromAirport =>
+      getLoungeJson(airline, fromAirport).foreach { loungeJson =>
+        result = result + ("fromLounge" -> loungeJson)
+      }
+    }
+    AirportCache.getAirport(linkConsumption.link.to.id, fullLoad = true).foreach { toAirport =>
+      getLoungeJson(airline, toAirport).foreach { loungeJson =>
+        result = result + ("toLounge" -> loungeJson)
+      }
+    }
+    result
+  }
+
   def getLoungeJson(airline : Airline, airport : Airport) : Option[JsValue] = {
     airport.getLoungeByAirline(airline.id, true) match {
       case Some(lounge) =>
@@ -1492,6 +1516,14 @@ class LinkApplication @Inject()(cc: ControllerComponents) extends AbstractContro
                   walkerStatus = olympics.status(cycle)
                 }
               }
+            case completion : HighSpeedRailCompletion => //no matching airport, hence it shows up as an "Other" event on every link
+              result = result :+ Json.obj(
+                "description" -> s"High speed rail between ${completion.fromAirport.displayText} and ${completion.toAirport.displayText} is now open",
+                "descriptionCountryCode" -> completion.fromAirport.countryCode,
+                "airlineId" -> completion.airline.id,
+                "airlineName" -> completion.airline.name,
+                "cycle" -> completion.startCycle,
+                "cycleDelta" -> (completion.startCycle - currentCycle))
             case _ =>
           }
         }
