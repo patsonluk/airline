@@ -129,8 +129,8 @@ object AirlineGenerator extends App {
               var remainingFrequency = frequency
               for (i <- 0 until airplanesRequired) {
                 val newAirplane = Airplane(model = model, owner = airline, constructedCycle = 0 , purchasedCycle = 0, condition =  Airplane.MAX_CONDITION, depreciationRate = 0, value = model.price)
+                newAirplane.assignDefaultConfiguration() //before saving, so the airplane - configuration link gets saved too
                 AirplaneSource.saveAirplanes(List(newAirplane))
-                newAirplane.assignDefaultConfiguration()
                 val frequencyForThis = if (remainingFrequency > maxFrequencyPerAirplane) maxFrequencyPerAirplane else remainingFrequency
                 val flightMinutesForThis = frequencyForThis * flightMinutesRequired
                 assignedAirplanes.put(newAirplane, LinkAssignment(frequencyForThis, flightMinutesForThis))
