@@ -1,3 +1,4 @@
+.env
 # sbt / build output
 target/
 /project/build.properties
