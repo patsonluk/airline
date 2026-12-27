@@ -382,9 +382,11 @@ function showHighSpeedRailFundedPopup(description) {
 /**
  * Animations that play once (APNG) stay on the last frame when the same popup shows again (consecutive notices).
  * A new url (cache buster) makes the browser load and play it from the start
+ *
+ * The img should declare its url as data-src instead of src, so it is only loaded when the popup is first shown
  */
 function restartAnimatedImage($img) {
-    var src = $img.attr('src').split('?')[0]
+    var src = ($img.data('src') || $img.attr('src')).split('?')[0]
     $img.attr('src', src + '?t=' + Date.now())
 }
 
