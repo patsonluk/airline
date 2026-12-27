@@ -18,6 +18,17 @@ abstract class TrackingNotice(override val category: NoticeCategory.Value, track
   val descriptions : (Airline => String)
 }
 
+object TrackingNotice {
+  /**
+    * Tracking notices older than this (in cycles) are not shown, to avoid flooding returning players with stale notices
+    */
+  val MAX_AGE_CYCLES = 500
+  /**
+    * Categories that are always shown regardless of age
+    */
+  val NO_EXPIRY_CATEGORIES : List[NoticeCategory.Value] = List(NoticeCategory.GAME_OVER)
+}
+
 case class GameOverNotice(var trackingId : Int = 0) extends TrackingNotice(NoticeCategory.GAME_OVER, trackingId) {
   override val descriptions : Airline => String = airline => {
     s"Unfortunately ${airline.name} is forced into bankruptcy due to balance below $$${AirlineSimulation.BANKRUPTCY_CASH_THRESHOLD / 1_000_000}M and negative flight profit!"

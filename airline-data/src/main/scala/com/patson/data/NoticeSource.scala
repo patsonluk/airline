@@ -15,11 +15,12 @@ object NoticeSource {
     * @param notice
     */
   def saveTrackingNotice(airlineId : Int, notice : TrackingNotice) : Notice = {
+    val cycle = CycleSource.loadCycle()
     val connection = Meta.getConnection()
-    val statement = connection.prepareStatement(s"INSERT INTO $TRACKING_NOTICE_TABLE (airline, category, description) VALUES(?,?,?)", Statement.RETURN_GENERATED_KEYS)
+    val statement = connection.prepareStatement(s"INSERT INTO $TRACKING_NOTICE_TABLE (airline, category, description, cycle) VALUES(?,?,?,?)", Statement.RETURN_GENERATED_KEYS)
 
     try {
-      setTrackingNoticeParameters(statement, airlineId, notice)
+      setTrackingNoticeParameters(statement, airlineId, notice, cycle)
 
       val updateCount = statement.executeUpdate()
       if (updateCount > 0) {
@@ -37,7 +38,7 @@ object NoticeSource {
     }
   }
 
-  private[this] def setTrackingNoticeParameters(statement : PreparedStatement, airlineId : Int, notice : TrackingNotice) : Unit = {
+  private[this] def setTrackingNoticeParameters(statement : PreparedStatement, airlineId : Int, notice : TrackingNotice, cycle : Int) : Unit = {
     statement.setInt(1, airlineId)
     statement.setString(2, notice.category.toString)
     notice match {
@@ -45,6 +46,7 @@ object NoticeSource {
       case highSpeedRailFundedNotice : HighSpeedRailFundedNotice => statement.setString(3, highSpeedRailFundedNotice.description)
       case _ => statement.setNull(3, java.sql.Types.VARCHAR)
     }
+    statement.setInt(4, cycle)
   }
 
   /**
@@ -52,13 +54,14 @@ object NoticeSource {
     * @param notices (airlineId, notice)
     */
   def saveTrackingNotices(notices : List[(Int, TrackingNotice)]) : Unit = {
+    val cycle = CycleSource.loadCycle()
     val connection = Meta.getConnection()
-    val statement = connection.prepareStatement(s"INSERT INTO $TRACKING_NOTICE_TABLE (airline, category, description) VALUES(?,?,?)")
+    val statement = connection.prepareStatement(s"INSERT INTO $TRACKING_NOTICE_TABLE (airline, category, description, cycle) VALUES(?,?,?,?)")
     try {
       connection.setAutoCommit(false)
       notices.foreach {
         case (airlineId, notice) =>
-          setTrackingNoticeParameters(statement, airlineId, notice)
+          setTrackingNoticeParameters(statement, airlineId, notice, cycle)
           statement.addBatch()
       }
       statement.executeBatch()
@@ -119,12 +122,19 @@ object NoticeSource {
     }
   }
 
+  /**
+    * Only loads notices created within the last TrackingNotice.MAX_AGE_CYCLES cycles, so returning players are not flooded
+    * with stale notices. Notices of TrackingNotice.NO_EXPIRY_CATEGORIES (e.g. GAME_OVER) are always loaded
+    */
   def loadTrackingNotices(airlineId : Int) : List[Notice] = {
+    val currentCycle = CycleSource.loadCycle()
     val connection = Meta.getConnection()
-    val queryString = s"SELECT * FROM $TRACKING_NOTICE_TABLE  WHERE airline = ?"
+    val noExpiryCategories = TrackingNotice.NO_EXPIRY_CATEGORIES.map(category => s"'$category'").mkString(",")
+    val queryString = s"SELECT * FROM $TRACKING_NOTICE_TABLE  WHERE airline = ? AND (category IN ($noExpiryCategories) OR cycle >= ?)"
     val preparedStatement = connection.prepareStatement(queryString)
     try {
       preparedStatement.setInt(1, airlineId)
+      preparedStatement.setInt(2, currentCycle - TrackingNotice.MAX_AGE_CYCLES)
 
       val resultSet = preparedStatement.executeQuery()
 

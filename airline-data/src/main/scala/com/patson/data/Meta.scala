@@ -1853,7 +1853,9 @@ object Meta {
       "id INTEGER PRIMARY KEY AUTO_INCREMENT," +
       "airline INTEGER REFERENCES " + AIRLINE_TABLE + "(id) ON DELETE CASCADE ON UPDATE CASCADE, " +
       "category VARCHAR(256)," +
-      "description VARCHAR(1024)" +
+      "description VARCHAR(1024)," +
+      "cycle INTEGER," +
+      "INDEX tracking_notice_1 (airline, cycle)" +
       ")")
     statement.execute()
     statement.close()
